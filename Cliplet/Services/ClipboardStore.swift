@@ -478,6 +478,12 @@ final class ClipboardStore: ObservableObject {
         retentionDays: Int? = nil,
         hotKeyKeyCode: UInt32? = nil,
         hotKeyModifiers: UInt32? = nil,
+        selectionTranslateHotKey: GlobalHotKeyShortcut? = nil,
+        screenshotTranslateHotKey: GlobalHotKeyShortcut? = nil,
+        inputTranslateHotKey: GlobalHotKeyShortcut? = nil,
+        translationPrimaryLanguageCode: String? = nil,
+        translationSecondaryLanguageCode: String? = nil,
+        translationMergeLineBreaks: Bool? = nil,
         launchAtLogin: Bool? = nil,
         appearanceMode: NimclipAppearanceMode? = nil,
         language: NimclipLanguage? = nil,
@@ -503,6 +509,24 @@ final class ClipboardStore: ObservableObject {
         }
         if let hotKeyModifiers {
             settings.hotKeyModifiers = hotKeyModifiers
+        }
+        if let selectionTranslateHotKey {
+            settings.setShortcut(selectionTranslateHotKey, for: .selectionTranslate)
+        }
+        if let screenshotTranslateHotKey {
+            settings.setShortcut(screenshotTranslateHotKey, for: .screenshotTranslate)
+        }
+        if let inputTranslateHotKey {
+            settings.setShortcut(inputTranslateHotKey, for: .inputTranslate)
+        }
+        if let translationPrimaryLanguageCode {
+            settings.translationPrimaryLanguageCode = translationPrimaryLanguageCode
+        }
+        if let translationSecondaryLanguageCode {
+            settings.translationSecondaryLanguageCode = translationSecondaryLanguageCode
+        }
+        if let translationMergeLineBreaks {
+            settings.translationMergeLineBreaks = translationMergeLineBreaks
         }
         if let launchAtLogin {
             settings.launchAtLogin = launchAtLogin

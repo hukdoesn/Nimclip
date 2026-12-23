@@ -21,6 +21,7 @@ struct ClipboardItemRow: View {
     let onPastePlainText: () -> Void
     let onCopy: () -> Void
     let onCopyPlainText: () -> Void
+    let onTranslate: () -> Void
     let onOpenLink: () -> Void
     let onToggleCollection: () -> Void
     let onToggleDeletionSelection: () -> Void
@@ -242,6 +243,7 @@ struct ClipboardItemRow: View {
                 )
             } else {
                 Button("粘贴", action: onPaste)
+                Button("翻译", action: onTranslate)
                 Button(
                     language.localized(item.isFavorite ? "取消收藏" : "收藏"),
                     action: onToggleFavorite
@@ -338,6 +340,11 @@ struct ClipboardItemRow: View {
             Button(action: onCopyPlainText) {
                 Label("复制纯文本", systemImage: "doc.plaintext")
             }
+        }
+        Button(action: onTranslate) {
+            Label("翻译", systemImage: "globe")
+        }
+        if item.kind == .text {
             Button(action: onToggleCollection) {
                 Label(
                     language.localized(isCollected ? "从拼贴中移除" : "加入多条拼贴"),

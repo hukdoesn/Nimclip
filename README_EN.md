@@ -1,7 +1,7 @@
 <div align="center">
   <img src="./Cliplet/Assets.xcassets/NimclipAppIcon.imageset/nimclip-app-icon.png" width="112" height="112" alt="Nimclip icon">
   <h1>Nimclip</h1>
-  <p>Clipboard history manager for macOS</p>
+  <p>Clipboard history &amp; native translation manager for macOS</p>
   <p><a href="./README.md">简体中文</a> · <strong>English</strong></p>
   <p>
     <img src="https://img.shields.io/badge/macOS-15.0%2B-242424?style=flat-square&logo=apple&logoColor=white" alt="macOS 15.0+">
@@ -17,7 +17,7 @@
 
 ## What is Nimclip?
 
-Nimclip is a free, open-source, native, local-first clipboard history manager for macOS. It is built with Swift, SwiftUI, and SwiftData and lives in the menu bar. Press <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>V</kbd> to find, organize, and paste something you copied earlier.
+Nimclip is a free, open-source, native, local-first clipboard history and translation tool for macOS. Built with Swift, SwiftUI, and SwiftData, it lives in the menu bar. Press <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>V</kbd> to find, organize, and paste previous clips, or use global shortcuts and context menus for on-device selection, screenshot, and input translation.
 
 ## Features
 
@@ -30,7 +30,9 @@ Nimclip is a free, open-source, native, local-first clipboard history manager fo
 - Batch deletion of text and images, with select-all for current results and confirmation of clip and favorite counts
 - Image thumbnails, full image previews, and scrollable long-text previews
 - Repeated copies refresh the existing item and move it to the top instead of creating duplicates
-- Customizable global shortcut, history limit, retention period, and launch at login; the oldest non-favorites are deleted automatically at the limit, while favorites do not count toward it
+- Native on-device translation powered by macOS 15+ Apple Translation and Vision OCR: selection translate (<kbd>⌥</kbd> <kbd>D</kbd>), screenshot translate (<kbd>⌥</kbd> <kbd>S</kbd>), input translate (<kbd>⌥</kbd> <kbd>A</kbd>), and right-click translation for any text or image clip in history
+- Floating translation window with automatic language detection, primary/secondary language auto-switching, smart OCR line-break merging, language swap, window pinning, and one-click copy
+- Customizable global shortcuts, history limit, retention period, and launch at login; the oldest non-favorites are deleted automatically at the limit, while favorites do not count toward it
 - Pause and resume clipboard recording
 - Independent light and dark appearances
 - Instant in-app switching between Simplified Chinese and English
@@ -41,15 +43,19 @@ Nimclip is a free, open-source, native, local-first clipboard history manager fo
 | Action | How |
 | --- | --- |
 | Open history | Click the menu bar icon or press <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>V</kbd> |
+| Selection translate | Select text in any app and press <kbd>⌥</kbd> <kbd>D</kbd> |
+| Screenshot translate | Press <kbd>⌥</kbd> <kbd>S</kbd> and drag over any screen region for OCR + translation |
+| Input translate | Press <kbd>⌥</kbd> <kbd>A</kbd> to open the floating translation panel, type or paste, then press <kbd>Return</kbd> |
+| Translate a clip | Right-click any text or image clip in history and click **Translate** |
 | Search | Start typing after opening; the search field is focused automatically |
 | Select an item | Use <kbd>↑</kbd>/<kbd>↓</kbd> to move through the results |
 | Paste | Click an item, or select it and press <kbd>Return</kbd> |
 | Preview | Hover over an item and hold <kbd>⌥ Option</kbd> |
-| More actions | Right-click an item to copy, paste as plain text, favorite, tag, open a link, or delete |
+| More actions | Right-click an item to copy, paste as plain text, translate, favorite, tag, open a link, or delete |
 | Delete an item | Select it and press <kbd>Delete</kbd>, or use the context menu |
 | Delete multiple items | Click “Select” at the top, check clips or select all current results, then click “Delete Selected” and confirm; the context menu also offers this mode |
 | Combine items | Enter multi-item mode, select text items in order, then copy or paste |
-| Close the panel | Press <kbd>Esc</kbd> or click outside the panel |
+| Close the panel | Press <kbd>Esc</kbd> or click outside (pinned translation panels stay on top) |
 
 Every time the panel opens, Nimclip selects the first item in the current search and filter results and scrolls the list to the top, keeping the newest available content ready to use.
 
@@ -77,9 +83,29 @@ Image text recognition is enabled by default. Once enabled, newly copied images 
 - OCR only creates a search index and does not modify the stored original image
 - Recognition runs locally in a low-priority serial queue, uploads nothing, and stops using CPU when finished
 
+### Native Translation (Selection, Screenshot & Input)
+
+Nimclip includes on-device translation built directly on macOS 15+ Apple Translation (`Translation` framework) and Vision OCR—with no third-party API keys or external automation workflows required:
+
+- **Selection Translate (<kbd>⌥</kbd> <kbd>D</kbd>)**: Reads selected text directly via macOS Accessibility first, falling back to a clipboard-preserving capture that restores your pasteboard without polluting clipboard history
+- **Screenshot Translate (<kbd>⌥</kbd> <kbd>S</kbd>)**: Launches macOS interactive screen capture (saving only to a temporary file deleted immediately after OCR), recognizes multilingual text, merges wrapped lines cleanly, and translates automatically
+- **Input Translate (<kbd>⌥</kbd> <kbd>A</kbd>)**: Opens the floating translation panel anytime; type or paste text and press <kbd>Return</kbd> to translate (use <kbd>⇧</kbd> <kbd>Return</kbd> for a newline)
+- **Clipboard History Integration**: Right-click any text or image clip in history and choose **Translate**, or use the translate menu in the top toolbar
+- **Smart Auto-Direction & Offline Packs**: Detects source language automatically and switches between your primary and secondary languages (Simplified Chinese ⇄ US English by default); macOS prompts to download official offline language packs on first use
+
+<p align="center">
+  <img src="./docs/images/nimclip-translation-themes-en.png" width="1120" alt="Nimclip screenshot translation in light and dark themes, showing automatic language detection, merged OCR lines, window pinning, and Copy Translation">
+</p>
+<p align="center"><sub>Floating translation panel: automatic language detection, merged OCR lines, and one-click copy (example content)</sub></p>
+
+<p align="center">
+  <img src="./docs/images/nimclip-translation-settings-themes-en.png" width="1120" alt="Nimclip translation settings: shortcuts in the light window and preferred languages, OCR line merging, the on-device engine, and permissions in the dark window">
+</p>
+<p align="center"><sub>Translation settings: shortcuts (light), preferred languages, the on-device engine, and permissions (dark)</sub></p>
+
 ### Settings
 
-Configure the app language, appearance, global shortcut, history limit, retention period, image text recognition, launch at login, and direct-paste permission.
+Configure the app language, appearance, global shortcuts, history limit, retention period, image text recognition, translation preferences, launch at login, and macOS permissions across the General and Translation panes.
 
 <p align="center">
   <img src="./docs/images/nimclip-settings-appearance-history.png" width="1120" alt="Nimclip appearance, shortcut, and history settings in light and dark themes">
@@ -95,7 +121,12 @@ Defaults:
 
 | Setting | Default | Range |
 | --- | --- | --- |
-| Global shortcut | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>V</kbd> | Record a different shortcut in the app |
+| Show history shortcut | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>V</kbd> | Record a different shortcut in the app |
+| Selection translate shortcut | <kbd>⌥</kbd> <kbd>D</kbd> | Customize or reset under Settings → Translate |
+| Screenshot translate shortcut | <kbd>⌥</kbd> <kbd>S</kbd> | Customize or reset under Settings → Translate |
+| Input translate shortcut | <kbd>⌥</kbd> <kbd>A</kbd> | Customize or reset under Settings → Translate |
+| Auto language pair | Simplified Chinese ⇄ English (US) | Configurable primary & secondary languages |
+| Merge screenshot line breaks | Enabled | Toggle in Settings or inside the translation panel |
 | History limit | 500 items | 100–5000 items |
 | Retention period | 2 days | 1–365 days |
 | Image text recognition | Enabled | Can be disabled; existing images can be indexed manually |
@@ -126,6 +157,7 @@ Nimclip persists clipboard history locally with SwiftData and SQLite. Your histo
 - No account is required
 - Clipboard contents are never uploaded
 - Image text recognition uses macOS Vision OCR; its working image is scaled to at most 2560 pixels on the longest side without changing the original
+- Translation runs locally through Apple's native `Translation` framework and on-device language packs with no third-party API keys; temporary capture files are deleted immediately after OCR
 - The default retention policy is 500 items for 2 days
 - Favorites are never removed automatically
 - Clear History preserves favorites; deleting an individual item also removes its local image files
@@ -180,15 +212,11 @@ xattr -dr com.apple.quarantine "/Applications/Nimclip.app"
 open "/Applications/Nimclip.app"
 ```
 
-### Direct-paste permission
+### Permissions
 
-Nimclip writes the selected history item back to the system clipboard and then pastes it into the app you were previously using. To enable direct paste:
-
-1. Open Nimclip Settings → Direct Paste.
-2. Click **System Settings**.
-3. Allow Nimclip under Privacy & Security → Accessibility.
-
-Without Accessibility permission, history, search, copy, OCR, and previews still work. A paste action copies the item instead, after which you can press <kbd>⌘</kbd> <kbd>V</kbd> manually.
+- **Accessibility (Direct Paste & Selection Translate)**: Open Nimclip Settings → General or Translate, click **System Settings**, and enable Nimclip under Privacy & Security → Accessibility. Without it, history, search, copy, OCR, input translation, and previews still work; paste falls back to copy-only.
+- **Screen Recording (Screenshot Translate)**: Allow Nimclip under Privacy & Security → Screen Recording when prompted, or open it directly from Settings → Translate.
+- **Offline Translation Languages**: macOS prompts to download the required on-device language pack the first time you translate a language pair, and you can manage packs anytime via Settings → Translate → Languages.
 
 ## Build from source
 

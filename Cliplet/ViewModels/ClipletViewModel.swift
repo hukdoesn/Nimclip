@@ -50,8 +50,8 @@ final class ClipletViewModel {
     private(set) var timestampReferenceDate = Date()
     private(set) var isPaused = false
     private(set) var toastMessage: String?
-    private(set) var isRecordingHotKey = false
-    private(set) var hotKeyErrorMessage: String?
+    private(set) var recordingHotKeyAction: GlobalHotKeyAction?
+    private(set) var hotKeyErrorMessages: [GlobalHotKeyAction: String] = [:]
     private(set) var isIndexingImageText = false
     private(set) var imageTextIndexCompletedCount = 0
     private(set) var imageTextIndexTotalCount = 0
@@ -61,6 +61,8 @@ final class ClipletViewModel {
     private(set) var isBatchDeleteMode = false
     private(set) var selectedDeletionItemIDs: Set<UUID> = []
 
+    let translationState: TranslationPanelState
+
     var onShowRequested: (() -> Void)?
     var onDismissRequested: (() -> Void)?
     var onOpenSettingsRequested: (() -> Void)?
@@ -68,17 +70,24 @@ final class ClipletViewModel {
     var onAppearanceChanged: ((NimclipAppearanceMode) -> Void)?
     var onLanguageChanged: ((NimclipLanguage) -> Void)?
     var onAutomaticUpdateChecksChanged: ((Bool) -> Void)?
+    var onTranslationPanelPresentationRequested: ((TranslationPanelAnchor) -> Void)?
+    var onTranslationScreenshotCaptureStateChanged: ((Bool) -> Void)?
 
     private let store: ClipboardStore
     private let monitor: ClipboardMonitor
     private let pasteCoordinator: PasteCoordinator
     private let launchAtLoginManager: LaunchAtLoginManager
     private let imageTextRecognizer: any ClipboardImageTextRecognizing
-    private var hotKeyManager: GlobalHotKeyManager?
+    private let screenCaptureService: any ScreenCapturing
+    private let selectedTextCaptureService: any SelectedTextCapturing
+    private let translationPasteboard: NSPasteboard
+    private var hotKeyRegistry: GlobalHotKeyRegistry?
     private var hotKeyMonitor: Any?
     private var toastTask: Task<Void, Never>?
     private var immediateClipboardRefreshTask: Task<Void, Never>?
     private var imageTextRecognitionTask: Task<Void, Never>?
+    private var translationWorkflowTask: Task<Void, Never>?
+    private var isSuppressingClipboardForSelectionCapture = false
     private var queuedImageTextItemIDs: [UUID] = []
     private var queuedImageTextItemIDSet: Set<UUID> = []
     private var imageTextRecognitionGeneration = 0
@@ -93,30 +102,49 @@ final class ClipletViewModel {
         monitor: ClipboardMonitor = ClipboardMonitor(),
         pasteCoordinator: PasteCoordinator = PasteCoordinator(),
         launchAtLoginManager: LaunchAtLoginManager = LaunchAtLoginManager(),
-        imageTextRecognizer: any ClipboardImageTextRecognizing = ClipboardImageTextRecognizer()
+        imageTextRecognizer: any ClipboardImageTextRecognizing = ClipboardImageTextRecognizer(),
+        screenCaptureService: any ScreenCapturing = ScreenCaptureService(),
+        selectedTextCaptureService: (any SelectedTextCapturing)? = nil,
+        translationPasteboard: NSPasteboard = .general
     ) {
         self.store = store
         self.monitor = monitor
         self.pasteCoordinator = pasteCoordinator
         self.launchAtLoginManager = launchAtLoginManager
         self.imageTextRecognizer = imageTextRecognizer
+        self.screenCaptureService = screenCaptureService
+        self.selectedTextCaptureService = selectedTextCaptureService ?? SelectedTextCaptureService()
+        self.translationPasteboard = translationPasteboard
+
+        let initialLanguage = NimclipLanguage(
+            rawValue: store.settings.languageRawValue
+        ) ?? .defaultLanguage
+        let initialAppearance = NimclipAppearanceMode(
+            rawValue: store.settings.appearanceModeRawValue
+        ) ?? .defaultMode
+        self.translationState = TranslationPanelState(
+            language: initialLanguage,
+            appearanceMode: initialAppearance,
+            primaryLanguageCode: store.settings.translationPrimaryLanguageCode,
+            secondaryLanguageCode: store.settings.translationSecondaryLanguageCode,
+            mergeLineBreaks: store.settings.translationMergeLineBreaks
+        )
+
         rebuildVisibleItems()
         selectedItemID = visibleItems.first?.id
         listScrollPositionID = selectedItemID
         presentedNewestItemID = selectedItemID
 
+        monitor.shouldSuppressCapture = { [weak self] _ in
+            self?.isSuppressingClipboardForSelectionCapture == true
+        }
         monitor.onCapture = { [weak self] capture in
             self?.ingest(capture)
         }
         monitor.start()
 
-        configureHotKey(
-            GlobalHotKeyShortcut(
-                keyCode: store.settings.hotKeyKeyCode,
-                modifiers: store.settings.hotKeyModifiers
-            ),
-            persist: false
-        )
+        wireTranslationStateCallbacks()
+        configureAllHotKeys()
     }
 
     var items: [ClipboardItem] { visibleItems }
@@ -242,6 +270,7 @@ final class ClipletViewModel {
             guard newValue != appearanceMode else { return }
             do {
                 try store.updateSettings(appearanceMode: newValue)
+                translationState.appearanceMode = newValue
                 markStateChanged()
                 onAppearanceChanged?(newValue)
                 showToast(
@@ -267,6 +296,7 @@ final class ClipletViewModel {
             guard newValue != language else { return }
             do {
                 try store.updateSettings(language: newValue)
+                translationState.language = newValue
                 markStateChanged()
                 onLanguageChanged?(newValue)
                 showToast(
@@ -281,20 +311,107 @@ final class ClipletViewModel {
         }
     }
 
+    var translationPrimaryLanguageCode: String {
+        get {
+            _ = revision
+            return store.settings.translationPrimaryLanguageCode
+        }
+        set {
+            guard newValue != translationPrimaryLanguageCode else { return }
+            do {
+                var nextSecondary = store.settings.translationSecondaryLanguageCode
+                if nextSecondary == newValue {
+                    nextSecondary = translationPrimaryLanguageCode
+                }
+                try store.updateSettings(
+                    translationPrimaryLanguageCode: newValue,
+                    translationSecondaryLanguageCode: nextSecondary
+                )
+                syncTranslationPreferences()
+                markStateChanged()
+            } catch {
+                showToast(localizedDescription(for: error))
+            }
+        }
+    }
+
+    var translationSecondaryLanguageCode: String {
+        get {
+            _ = revision
+            return store.settings.translationSecondaryLanguageCode
+        }
+        set {
+            guard newValue != translationSecondaryLanguageCode else { return }
+            do {
+                var nextPrimary = store.settings.translationPrimaryLanguageCode
+                if nextPrimary == newValue {
+                    nextPrimary = translationSecondaryLanguageCode
+                }
+                try store.updateSettings(
+                    translationPrimaryLanguageCode: nextPrimary,
+                    translationSecondaryLanguageCode: newValue
+                )
+                syncTranslationPreferences()
+                markStateChanged()
+            } catch {
+                showToast(localizedDescription(for: error))
+            }
+        }
+    }
+
+    var translationMergeLineBreaks: Bool {
+        get {
+            _ = revision
+            return store.settings.translationMergeLineBreaks
+        }
+        set {
+            guard newValue != translationMergeLineBreaks else { return }
+            do {
+                try store.updateSettings(translationMergeLineBreaks: newValue)
+                syncTranslationPreferences()
+                markStateChanged()
+            } catch {
+                showToast(localizedDescription(for: error))
+            }
+        }
+    }
+
     func toggleAppearance() {
         appearanceMode = appearanceMode.opposite
     }
 
+    var isRecordingHotKey: Bool {
+        recordingHotKeyAction == .showClipboard
+    }
+
+    var hotKeyErrorMessage: String? {
+        hotKeyErrorMessages[.showClipboard]
+    }
+
+    func isRecordingHotKey(for action: GlobalHotKeyAction) -> Bool {
+        recordingHotKeyAction == action
+    }
+
+    func hotKeyErrorMessage(for action: GlobalHotKeyAction) -> String? {
+        hotKeyErrorMessages[action]
+    }
+
     var hotKeyDisplay: String {
-        hotKeyDisplayParts.joined()
+        hotKeyDisplay(for: .showClipboard)
     }
 
     var hotKeyDisplayParts: [String] {
+        hotKeyDisplayParts(for: .showClipboard)
+    }
+
+    func hotKeyDisplay(for action: GlobalHotKeyAction) -> String {
+        hotKeyDisplayParts(for: action).joined()
+    }
+
+    func hotKeyDisplayParts(for action: GlobalHotKeyAction) -> [String] {
         _ = revision
-        let shortcut = hotKeyManager?.shortcut ?? GlobalHotKeyShortcut(
-            keyCode: store.settings.hotKeyKeyCode,
-            modifiers: store.settings.hotKeyModifiers
-        )
+        let shortcut = hotKeyRegistry?.shortcut(for: action)
+            ?? store.settings.shortcut(for: action)
         return displayParts(for: shortcut)
     }
 
@@ -303,6 +420,22 @@ final class ClipletViewModel {
             PasteCoordinator.isAccessibilityTrusted()
                 ? "已允许直接粘贴"
                 : "未授权时仅复制"
+        )
+    }
+
+    var accessibilityPermissionSummary: String {
+        localized(
+            PasteCoordinator.isAccessibilityTrusted()
+                ? "已授权"
+                : "未授权"
+        )
+    }
+
+    var screenRecordingPermissionSummary: String {
+        localized(
+            ScreenCaptureService.isScreenRecordingAuthorized
+                ? "已授权"
+                : "未授权"
         )
     }
 
@@ -410,6 +543,190 @@ final class ClipletViewModel {
 
     func openAccessibilitySettings() {
         PasteCoordinator.openAccessibilitySystemSettings()
+    }
+
+    func openScreenRecordingSettings() {
+        ScreenCaptureService.openScreenRecordingSystemSettings()
+    }
+
+    func openSystemTranslationLanguageSettings() {
+        if let url = URL(
+            string: "x-apple.systempreferences:com.apple.Localization-Settings.extension"
+        ), NSWorkspace.shared.open(url) {
+            return
+        }
+        if let fallback = URL(
+            string: "x-apple.systempreferences:com.apple.preferences.general"
+        ) {
+            NSWorkspace.shared.open(fallback)
+        }
+    }
+
+    func requestInputTranslate() {
+        translationWorkflowTask?.cancel()
+        translationWorkflowTask = nil
+        onDismissRequested?()
+        syncTranslationPreferences()
+        translationState.prepareForInput(clearExisting: false)
+        onTranslationPanelPresentationRequested?(.centered)
+    }
+
+    func requestSelectionTranslate() {
+        translationWorkflowTask?.cancel()
+        onDismissRequested?()
+        syncTranslationPreferences()
+
+        translationWorkflowTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let result = await selectedTextCaptureService.captureSelectedText { [weak self] suppressed in
+                self?.isSuppressingClipboardForSelectionCapture = suppressed
+            }
+            guard !Task.isCancelled else { return }
+
+            switch result {
+            case let .captured(text):
+                translationState.presentText(text, mode: .selection)
+                onTranslationPanelPresentationRequested?(.nearPointer)
+            case .accessibilityPermissionRequired:
+                PasteCoordinator.requestAccessibilityAccess()
+                translationState.presentPermissionPrompt(
+                    .accessibility,
+                    mode: .selection,
+                    message: localized("允许辅助功能权限后，即可在任意应用中使用划词翻译。")
+                )
+                onTranslationPanelPresentationRequested?(.nearPointer)
+            case .noSelection:
+                translationState.presentStatusMessage(
+                    localized("未检测到已选中的文字，可直接输入或按 ⌥S 截图翻译。"),
+                    mode: .selection,
+                    clearTranslation: false
+                )
+                onTranslationPanelPresentationRequested?(.nearPointer)
+            }
+            translationWorkflowTask = nil
+        }
+    }
+
+    func requestScreenshotTranslate() {
+        translationWorkflowTask?.cancel()
+        onDismissRequested?()
+        syncTranslationPreferences()
+
+        translationWorkflowTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            onTranslationScreenshotCaptureStateChanged?(true)
+            defer {
+                onTranslationScreenshotCaptureStateChanged?(false)
+            }
+
+            try? await Task.sleep(for: .milliseconds(50))
+            guard !Task.isCancelled else { return }
+
+            do {
+                let captureResult = try await screenCaptureService.captureInteractiveSelection()
+                guard !Task.isCancelled else { return }
+
+                switch captureResult {
+                case .cancelled:
+                    break
+                case let .captured(imageURL):
+                    defer { try? FileManager.default.removeItem(at: imageURL) }
+                    translationState.prepareForOCR(mode: .screenshot)
+                    onTranslationPanelPresentationRequested?(.nearPointer)
+
+                    let ocrResult = try await imageTextRecognizer.recognizeTextForTranslation(
+                        at: imageURL
+                    )
+                    guard !Task.isCancelled else { return }
+                    translationState.presentOCRResult(ocrResult, mode: .screenshot)
+                }
+            } catch is CancellationError {
+                // Cancelled by a newer translation request.
+            } catch let error as ScreenCaptureError {
+                if case .alreadyCapturing = error {
+                    return
+                }
+                if !ScreenCaptureService.isScreenRecordingAuthorized {
+                    ScreenCaptureService.requestScreenRecordingAccess()
+                }
+                translationState.presentPermissionPrompt(
+                    .screenRecording,
+                    mode: .screenshot,
+                    message: error.errorDescription(in: language)
+                )
+                onTranslationPanelPresentationRequested?(.nearPointer)
+            } catch {
+                translationState.presentStatusMessage(
+                    localizedDescription(for: error),
+                    mode: .screenshot,
+                    clearTranslation: true
+                )
+                onTranslationPanelPresentationRequested?(.nearPointer)
+            }
+            translationWorkflowTask = nil
+        }
+    }
+
+    func translateClipboardItem(_ item: ClipboardItem) {
+        translationWorkflowTask?.cancel()
+        translationWorkflowTask = nil
+        syncTranslationPreferences()
+
+        switch item.kind {
+        case .text:
+            guard let text = item.text?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !text.isEmpty else {
+                showToast(localized("这条记录没有可用文本"))
+                return
+            }
+            onDismissRequested?()
+            translationState.presentText(text, mode: .clipboardText)
+            onTranslationPanelPresentationRequested?(.centered)
+
+        case .image:
+            onDismissRequested?()
+            guard let imageURL = store.imageURL(for: item) else {
+                if let cached = item.imageRecognizedText?
+                    .trimmingCharacters(in: .whitespacesAndNewlines),
+                   !cached.isEmpty {
+                    translationState.presentText(cached, mode: .clipboardImage)
+                    onTranslationPanelPresentationRequested?(.centered)
+                } else {
+                    showToast(localized("图片不可用"))
+                }
+                return
+            }
+
+            translationState.prepareForOCR(mode: .clipboardImage)
+            onTranslationPanelPresentationRequested?(.centered)
+
+            translationWorkflowTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                do {
+                    let result = try await imageTextRecognizer.recognizeTextForTranslation(
+                        at: imageURL
+                    )
+                    guard !Task.isCancelled else { return }
+                    translationState.presentOCRResult(result, mode: .clipboardImage)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    if let cached = item.imageRecognizedText?
+                        .trimmingCharacters(in: .whitespacesAndNewlines),
+                       !cached.isEmpty {
+                        translationState.presentText(cached, mode: .clipboardImage)
+                    } else {
+                        translationState.presentStatusMessage(
+                            localized("无法识别图片中的文字"),
+                            mode: .clipboardImage,
+                            clearTranslation: true
+                        )
+                    }
+                }
+                translationWorkflowTask = nil
+            }
+        }
     }
 
     func openLoginItemsSettings() {
@@ -693,11 +1010,17 @@ final class ClipletViewModel {
     }
 
     func beginHotKeyRecording() {
-        guard hotKeyMonitor == nil else {
+        beginHotKeyRecording(for: .showClipboard)
+    }
+
+    func beginHotKeyRecording(for action: GlobalHotKeyAction) {
+        if recordingHotKeyAction == action {
             cancelHotKeyRecording()
             return
         }
-        isRecordingHotKey = true
+        cancelHotKeyRecording()
+        recordingHotKeyAction = action
+        hotKeyRegistry?.setSuspended(true)
         hotKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
             [weak self] event in
             guard let self else { return event }
@@ -716,7 +1039,7 @@ final class ClipletViewModel {
                 keyCode: UInt32(event.keyCode),
                 modifiers: modifiers
             )
-            configureHotKey(shortcut, persist: true)
+            configureHotKey(shortcut, for: action, persist: true)
             cancelHotKeyRecording()
             return nil
         }
@@ -727,7 +1050,36 @@ final class ClipletViewModel {
             NSEvent.removeMonitor(hotKeyMonitor)
             self.hotKeyMonitor = nil
         }
-        isRecordingHotKey = false
+        if recordingHotKeyAction != nil {
+            recordingHotKeyAction = nil
+            hotKeyRegistry?.setSuspended(false)
+        }
+    }
+
+    func resetTranslationHotKeysToDefaults() {
+        cancelHotKeyRecording()
+        let translationActions: [GlobalHotKeyAction] = [
+            .selectionTranslate,
+            .screenshotTranslate,
+            .inputTranslate
+        ]
+
+        // Temporarily unregister translation shortcuts so swapping among them
+        // never triggers transient in-registry conflicts.
+        for action in translationActions {
+            hotKeyRegistry?.unregister(action)
+        }
+
+        var hadError = false
+        for action in translationActions {
+            configureHotKey(action.defaultShortcut, for: action, persist: true, showSuccessToast: false)
+            if hotKeyErrorMessages[action] != nil {
+                hadError = true
+            }
+        }
+        if !hadError {
+            showToast(localized("已恢复默认快捷键"))
+        }
     }
 
     func terminateApplication() {
@@ -737,6 +1089,8 @@ final class ClipletViewModel {
     func shutdown() {
         immediateClipboardRefreshTask?.cancel()
         immediateClipboardRefreshTask = nil
+        translationWorkflowTask?.cancel()
+        translationWorkflowTask = nil
         monitor.stop()
         cancelHotKeyRecording()
         cancelImageTextIndexing(showNotice: false)
@@ -1030,30 +1384,147 @@ final class ClipletViewModel {
         }
     }
 
-    private func configureHotKey(_ shortcut: GlobalHotKeyShortcut, persist: Bool) {
+    private func wireTranslationStateCallbacks() {
+        translationState.onRequestScreenshotTranslate = { [weak self] in
+            self?.requestScreenshotTranslate()
+        }
+        translationState.onCopyText = { [weak self] text in
+            self?.copyTextFromTranslationPanel(text)
+        }
+        translationState.onOpenAccessibilitySettings = { [weak self] in
+            self?.openAccessibilitySettings()
+        }
+        translationState.onOpenScreenRecordingSettings = { [weak self] in
+            self?.openScreenRecordingSettings()
+        }
+        translationState.onMergeLineBreaksChanged = { [weak self] enabled in
+            guard let self else { return }
+            if store.settings.translationMergeLineBreaks != enabled {
+                try? store.updateSettings(translationMergeLineBreaks: enabled)
+                markStateChanged()
+            }
+        }
+    }
+
+    private func syncTranslationPreferences() {
+        translationState.language = language
+        translationState.appearanceMode = appearanceMode
+        translationState.updatePreferences(
+            primaryLanguageCode: store.settings.translationPrimaryLanguageCode,
+            secondaryLanguageCode: store.settings.translationSecondaryLanguageCode,
+            mergeLineBreaks: store.settings.translationMergeLineBreaks
+        )
+    }
+
+    private func copyTextFromTranslationPanel(_ text: String) {
+        translationPasteboard.clearContents()
+        translationPasteboard.setString(text, forType: .string)
+    }
+
+    private func configureAllHotKeys() {
         do {
-            if let hotKeyManager {
-                try hotKeyManager.reconfigure(to: shortcut)
-            } else {
-                let manager = try GlobalHotKeyManager(shortcut: shortcut)
-                manager.onTrigger = { [weak self] in
-                    self?.requestShow()
-                }
-                hotKeyManager = manager
+            hotKeyRegistry = try GlobalHotKeyRegistry()
+        } catch {
+            let message = localizedDescription(for: error)
+            for action in GlobalHotKeyAction.allCases {
+                hotKeyErrorMessages[action] = message
+            }
+            return
+        }
+
+        for action in GlobalHotKeyAction.allCases {
+            configureHotKey(
+                store.settings.shortcut(for: action),
+                for: action,
+                persist: false,
+                showSuccessToast: false
+            )
+        }
+    }
+
+    private func configureHotKey(
+        _ shortcut: GlobalHotKeyShortcut,
+        for action: GlobalHotKeyAction,
+        persist: Bool,
+        showSuccessToast: Bool = true
+    ) {
+        if let conflicting = hotKeyRegistry?.conflictingAction(
+            for: shortcut,
+            excluding: action
+        ) {
+            let message = localizedFormat(
+                "该快捷键已被「%@」使用",
+                localizedActionTitle(for: conflicting)
+            )
+            hotKeyErrorMessages[action] = message
+            showToast(message)
+            return
+        }
+
+        do {
+            if hotKeyRegistry == nil {
+                hotKeyRegistry = try GlobalHotKeyRegistry()
+            }
+            try hotKeyRegistry?.register(shortcut, for: action) { [weak self] in
+                self?.handleTriggeredHotKey(action)
             }
             if persist {
-                try store.updateSettings(
-                    hotKeyKeyCode: shortcut.keyCode,
-                    hotKeyModifiers: shortcut.modifiers
-                )
-                showToast(localized("快捷键已更新"))
+                try persistShortcut(shortcut, for: action)
+                if showSuccessToast {
+                    showToast(localized("快捷键已更新"))
+                }
             }
-            hotKeyErrorMessage = nil
+            hotKeyErrorMessages.removeValue(forKey: action)
             markStateChanged()
         } catch {
             let message = localizedDescription(for: error)
-            hotKeyErrorMessage = message
+            hotKeyErrorMessages[action] = message
             showToast(message)
+        }
+    }
+
+    private func persistShortcut(
+        _ shortcut: GlobalHotKeyShortcut,
+        for action: GlobalHotKeyAction
+    ) throws {
+        switch action {
+        case .showClipboard:
+            try store.updateSettings(
+                hotKeyKeyCode: shortcut.keyCode,
+                hotKeyModifiers: shortcut.modifiers
+            )
+        case .selectionTranslate:
+            try store.updateSettings(selectionTranslateHotKey: shortcut)
+        case .screenshotTranslate:
+            try store.updateSettings(screenshotTranslateHotKey: shortcut)
+        case .inputTranslate:
+            try store.updateSettings(inputTranslateHotKey: shortcut)
+        }
+    }
+
+    private func handleTriggeredHotKey(_ action: GlobalHotKeyAction) {
+        switch action {
+        case .showClipboard:
+            requestShow()
+        case .selectionTranslate:
+            requestSelectionTranslate()
+        case .screenshotTranslate:
+            requestScreenshotTranslate()
+        case .inputTranslate:
+            requestInputTranslate()
+        }
+    }
+
+    func localizedActionTitle(for action: GlobalHotKeyAction) -> String {
+        switch action {
+        case .showClipboard:
+            return localized("显示 Nimclip")
+        case .selectionTranslate:
+            return localized("划词翻译")
+        case .screenshotTranslate:
+            return localized("截图翻译")
+        case .inputTranslate:
+            return localized("输入翻译")
         }
     }
 
@@ -1133,6 +1604,16 @@ final class ClipletViewModel {
     private func localizedDescription(for error: Error) -> String {
         if let error = error as? ClipboardStoreError {
             return error.errorDescription(in: language)
+        }
+        if let error = error as? GlobalHotKeyError {
+            switch error {
+            case .conflict:
+                return localized("该快捷键已被其他应用占用。")
+            case let .eventHandlerInstallationFailed(status):
+                return localizedFormat("无法安装全局快捷键监听（状态码 %d）。", status)
+            case let .registrationFailed(status):
+                return localizedFormat("无法注册全局快捷键（状态码 %d）。", status)
+            }
         }
         return error.localizedDescription
     }

@@ -182,6 +182,46 @@ struct MenuBarRootView: View {
 
                 Spacer()
 
+                Menu {
+                    Button(action: viewModel.requestScreenshotTranslate) {
+                        Label(
+                            viewModel.localizedFormat(
+                                "截图翻译 (%@)",
+                                viewModel.hotKeyDisplay(for: .screenshotTranslate)
+                            ),
+                            systemImage: "viewfinder"
+                        )
+                    }
+                    Button(action: viewModel.requestInputTranslate) {
+                        Label(
+                            viewModel.localizedFormat(
+                                "输入翻译 (%@)",
+                                viewModel.hotKeyDisplay(for: .inputTranslate)
+                            ),
+                            systemImage: "character.bubble"
+                        )
+                    }
+                    Button(action: viewModel.requestSelectionTranslate) {
+                        Label(
+                            viewModel.localizedFormat(
+                                "划词翻译 (%@)",
+                                viewModel.hotKeyDisplay(for: .selectionTranslate)
+                            ),
+                            systemImage: "text.cursor"
+                        )
+                    }
+                } label: {
+                    Image(systemName: "globe")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(ClipletIconButtonStyle())
+                .menuIndicator(.hidden)
+                .menuStyle(.borderlessButton)
+                .help("翻译")
+                .accessibilityLabel("翻译")
+
                 Button(action: toggleBatchDeleteMode) {
                     Label("多选", systemImage: "checklist")
                         .font(.system(size: 11, weight: .medium))
@@ -373,6 +413,7 @@ struct MenuBarRootView: View {
                                 onPastePlainText: { viewModel.pasteAsPlainText(item) },
                                 onCopy: { viewModel.copy(item) },
                                 onCopyPlainText: { viewModel.copyAsPlainText(item) },
+                                onTranslate: { viewModel.translateClipboardItem(item) },
                                 onOpenLink: { viewModel.openLink(item) },
                                 onToggleCollection: { toggleCollectedItem(item) },
                                 onToggleDeletionSelection: {

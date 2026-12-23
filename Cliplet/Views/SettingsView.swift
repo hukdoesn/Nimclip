@@ -56,6 +56,24 @@ struct SettingsView: View {
                             .padding(.vertical, 20)
                         }
                     }
+                case .translation:
+                    VStack(spacing: 0) {
+                        pageHeader(
+                            title: "翻译",
+                            subtitle: "划词翻译、截图翻译、输入翻译与 Apple 系统翻译偏好"
+                        )
+                        Divider()
+
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 18) {
+                                translationShortcutsSection
+                                translationPreferencesSection
+                                translationEngineAndPermissionsSection
+                            }
+                            .padding(.horizontal, 24)
+                            .padding(.vertical, 20)
+                        }
+                    }
                 case .about:
                     NimclipAboutView()
                 }
@@ -66,6 +84,12 @@ struct SettingsView: View {
         .preferredColorScheme(viewModel.appearanceMode.colorScheme)
         .background(Color.clipletCanvas)
         .tint(Color.clipletSelection)
+        .onChange(of: navigation.selectedPane) { _, _ in
+            viewModel.cancelHotKeyRecording()
+        }
+        .onDisappear {
+            viewModel.cancelHotKeyRecording()
+        }
         .overlay(alignment: .bottom) {
             if let message = viewModel.toastMessage {
                 ClipletToast(message: message)
@@ -303,6 +327,168 @@ struct SettingsView: View {
                     }
                 }
             }
+        }
+    }
+
+    private var translationShortcutsSection: some View {
+        ClipletSettingsSection(title: "翻译快捷键") {
+            translationShortcutRow(
+                title: "划词翻译",
+                systemImage: "text.cursor",
+                action: .selectionTranslate
+            )
+
+            ClipletSettingsDivider()
+
+            translationShortcutRow(
+                title: "截图翻译",
+                systemImage: "viewfinder",
+                action: .screenshotTranslate
+            )
+
+            ClipletSettingsDivider()
+
+            translationShortcutRow(
+                title: "输入翻译",
+                systemImage: "character.bubble",
+                action: .inputTranslate
+            )
+
+            ClipletSettingsDivider()
+
+            ClipletSettingsRow("默认方案", systemImage: "arrow.counterclockwise") {
+                Button("恢复默认快捷键", action: viewModel.resetTranslationHotKeysToDefaults)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func translationShortcutRow(
+        title: LocalizedStringKey,
+        systemImage: String,
+        action: GlobalHotKeyAction
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ClipletSettingsRow(title, systemImage: systemImage) {
+                NimclipShortcutRecorderButton(
+                    keys: viewModel.hotKeyDisplayParts(for: action),
+                    display: viewModel.hotKeyDisplay(for: action),
+                    isRecording: viewModel.isRecordingHotKey(for: action),
+                    language: viewModel.language,
+                    action: { viewModel.beginHotKeyRecording(for: action) }
+                )
+            }
+
+            if let message = viewModel.hotKeyErrorMessage(for: action) {
+                Divider()
+                    .padding(.leading, 32)
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .padding(.vertical, 8)
+            }
+        }
+    }
+
+    private var translationPreferencesSection: some View {
+        ClipletSettingsSection(title: "语言与识别") {
+            ClipletSettingsRow("常用主语言", systemImage: "character.book.closed") {
+                Picker("常用主语言", selection: $viewModel.translationPrimaryLanguageCode) {
+                    ForEach(TranslationLanguageOption.presets) { option in
+                        Text(option.displayName(in: viewModel.language))
+                            .tag(option.code)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(width: 148)
+                .accessibilityLabel("常用主语言")
+            }
+
+            ClipletSettingsDivider()
+
+            ClipletSettingsRow("常用第二语言", systemImage: "globe") {
+                Picker("常用第二语言", selection: $viewModel.translationSecondaryLanguageCode) {
+                    ForEach(TranslationLanguageOption.presets) { option in
+                        Text(option.displayName(in: viewModel.language))
+                            .tag(option.code)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(width: 148)
+                .accessibilityLabel("常用第二语言")
+            }
+
+            ClipletSettingsDivider()
+
+            ClipletSettingsRow("自动合并截图换行", systemImage: "text.alignleft") {
+                Toggle(
+                    "自动合并截图换行",
+                    isOn: $viewModel.translationMergeLineBreaks
+                )
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+            }
+
+            ClipletSettingsDivider()
+
+            Text("自动模式下，检测到常用主语言时将翻译为第二语言，其余语言将自动翻译为常用主语言。")
+                .font(.system(size: 10.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, 30)
+                .padding(.vertical, 9)
+        }
+    }
+
+    private var translationEngineAndPermissionsSection: some View {
+        ClipletSettingsSection(title: "翻译引擎与权限") {
+            ClipletSettingsRow("翻译渠道", systemImage: "cpu") {
+                HStack(spacing: 10) {
+                    Text("Apple 系统翻译")
+                        .foregroundStyle(.secondary)
+                    Button(action: viewModel.openSystemTranslationLanguageSettings) {
+                        Label("语言包", systemImage: "arrow.up.forward.app")
+                    }
+                }
+            }
+
+            ClipletSettingsDivider()
+
+            ClipletSettingsRow("辅助功能（划词）", systemImage: "hand.raised") {
+                HStack(spacing: 10) {
+                    Text(viewModel.accessibilityPermissionSummary)
+                        .foregroundStyle(.secondary)
+                    Button(action: viewModel.openAccessibilitySettings) {
+                        Label("系统设置", systemImage: "arrow.up.forward.app")
+                    }
+                }
+            }
+
+            ClipletSettingsDivider()
+
+            ClipletSettingsRow("屏幕录制（截图）", systemImage: "record.circle") {
+                HStack(spacing: 10) {
+                    Text(viewModel.screenRecordingPermissionSummary)
+                        .foregroundStyle(.secondary)
+                    Button(action: viewModel.openScreenRecordingSettings) {
+                        Label("系统设置", systemImage: "arrow.up.forward.app")
+                    }
+                }
+            }
+
+            ClipletSettingsDivider()
+
+            Label(
+                "使用 macOS 15+ 原生 Apple 翻译与 Vision OCR，全程本地离线处理，无需 API Key。首次使用某语种时系统会自动提示下载离线语言包。",
+                systemImage: "lock"
+            )
+            .font(.system(size: 10.5))
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 10)
         }
     }
 }
@@ -611,6 +797,7 @@ private struct NimclipShortcutButtonStyle: ButtonStyle {
 
 enum NimclipSettingsPane: String, CaseIterable, Identifiable {
     case settings
+    case translation
     case about
 
     var id: Self { self }
@@ -619,6 +806,8 @@ enum NimclipSettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .settings:
             return "设置"
+        case .translation:
+            return "翻译"
         case .about:
             return "关于"
         }
@@ -628,6 +817,8 @@ enum NimclipSettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .settings:
             return "slider.horizontal.3"
+        case .translation:
+            return "globe"
         case .about:
             return "info.circle"
         }

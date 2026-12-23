@@ -1,6 +1,6 @@
 ---
 title: Nimclip
-description: A native, local-first clipboard history manager for macOS.
+description: A native, local-first clipboard history and translation tool for macOS.
 image: https://hukdoesn.github.io/Nimclip/images/nimclip-macbook-themes.png
 ---
 
@@ -47,6 +47,7 @@ image: https://hukdoesn.github.io/Nimclip/images/nimclip-macbook-themes.png
   .nimclip-shot img {
     display: block;
     width: 100%;
+    height: auto;
     margin: 0;
   }
 
@@ -82,8 +83,8 @@ image: https://hukdoesn.github.io/Nimclip/images/nimclip-macbook-themes.png
 <div class="nimclip-hero">
   <img src="https://raw.githubusercontent.com/hukdoesn/Nimclip/main/Cliplet/Assets.xcassets/NimclipAppIcon.imageset/nimclip-app-icon.png" width="112" height="112" alt="Nimclip icon">
   <h1>Nimclip</h1>
-  <p>免费开源、原生、本地优先的 macOS 剪贴板历史工具</p>
-  <p>A free and open-source, native, local-first clipboard history manager for macOS.</p>
+  <p>免费开源、原生、本地优先的 macOS 剪贴板历史与翻译工具</p>
+  <p>A free and open-source, native, local-first clipboard history and translation tool for macOS.</p>
   <div class="nimclip-actions">
     <a href="https://github.com/hukdoesn/Nimclip/releases/latest"><strong>下载最新版本 / Download</strong></a>
     <a href="https://github.com/hukdoesn/Nimclip">查看源代码 / GitHub</a>
@@ -100,18 +101,22 @@ image: https://hukdoesn.github.io/Nimclip/images/nimclip-macbook-themes.png
 - 文字、链接、代码、图片和富文本历史
 - 搜索、类型筛选、收藏和标签；图片可通过识别出的文字搜索
 - 来源应用名称与图标
-- 纯文本粘贴和多条内容合并
+- 纯文本粘贴、多条内容合并与多选批量删除
+- 原生本地翻译：基于 macOS 15+ Apple 系统翻译与 Vision OCR，支持划词翻译（`⌥D`）、截图翻译（`⌥S`）、输入翻译（`⌥A`）以及剪贴板历史文本/图片右键直接翻译
+- 独立悬浮翻译窗口：自动识别语种、主次常用语言双向互译、截图 OCR 自动合并段落换行、窗口置顶与一键复制译文
 - 自定义保留数量、保留时间、快捷键和外观；超过上限时自动删除最旧的未收藏记录
-- 所有剪贴板数据只保存在当前 Mac，不需要账号，不上传云端
+- 所有剪贴板数据与离线翻译均在当前 Mac 本地完成，不需要账号或第三方 API Key，不上传云端
 - 图片文字识别使用 macOS 系统 OCR，在本机低优先级串行执行
 
 ---
 
 - History for text, links, code, images, and rich text
 - Search, filters, favorites, tags, source application details, and images by recognized text
-- Plain-text paste and multi-item merging
-- Configurable retention, global shortcut, and appearance; the oldest non-favorites are removed automatically at the limit
-- All clipboard data stays on your Mac—no account and no cloud upload
+- Plain-text paste, multi-item merging, and batch deletion
+- Native on-device translation powered by macOS 15+ Apple Translation and Vision OCR: selection translate (`⌥D`), screenshot translate (`⌥S`), input translate (`⌥A`), and right-click translation for text or image clips in history
+- Floating translation window with automatic language detection, primary/secondary language auto-switching, smart OCR line-break merging, window pinning, and one-click copy
+- Configurable retention, global shortcuts, translation preferences, and appearance; the oldest non-favorites are removed automatically at the limit
+- All clipboard data and offline translations stay on your Mac—no account, no third-party API keys, and no cloud upload
 - Image text recognition uses macOS system OCR in a low-priority on-device serial queue
 
 ## 界面预览 / Interface Preview
@@ -127,11 +132,27 @@ Copied images remain easy to identify with thumbnails and a full-size preview.
   <figcaption>图片缩略图与大图预览 / Image thumbnails and full preview</figcaption>
 </figure>
 
+### 本地原生翻译 / Native On-Device Translation
+
+随时通过快捷键唤起划词翻译（`⌥D`）、截图翻译（`⌥S`）或输入翻译（`⌥A`），也可以直接在剪贴板历史中右键翻译任意文本或图片记录。全部识别与翻译均基于 macOS 15+ Apple 原生框架本地运行，免 API Key，离线可用。
+
+Trigger selection translation (`⌥D`), screenshot translation (`⌥S`), or input translation (`⌥A`) from anywhere, or right-click any text or image clip in history to translate it immediately. Powered entirely by native macOS 15+ Apple Translation and Vision OCR—offline-capable with zero API keys.
+
+<figure class="nimclip-shot">
+  <img src="./images/nimclip-translation-themes.png" width="2240" height="1240" alt="Nimclip 翻译窗口的浅色与深色界面：自动检测语言、合并 OCR 换行和复制译文 / Nimclip translation panel in light and dark themes" loading="lazy">
+  <figcaption>独立翻译窗口 · 自动识别、合并换行与复制译文（示例内容） / Floating translation panel with auto-detection, OCR line merging, and one-click copy (example content)</figcaption>
+</figure>
+
+<figure class="nimclip-shot">
+  <img src="./images/nimclip-translation-settings-themes.png" width="3280" height="1400" alt="Nimclip 翻译设置：快捷键、常用语言、离线引擎与系统权限 / Translation shortcuts, preferred languages, the on-device engine, and permissions" loading="lazy">
+  <figcaption>快捷键（浅色）与常用语言、离线引擎及权限（深色） / Shortcuts (light), preferred languages, the on-device engine, and permissions (dark)</figcaption>
+</figure>
+
 ### 个性化设置 / Personalization
 
-快捷键、保留规则、图片文字识别、粘贴行为和外观均可按自己的工作流调整。
+快捷键、保留规则、图片文字识别、翻译偏好、粘贴行为和外观均可按自己的工作流调整。
 
-Customize shortcuts, retention, on-device image text recognition, paste behavior, and appearance for your workflow.
+Customize shortcuts, retention, on-device image text recognition, translation preferences, paste behavior, and appearance for your workflow.
 
 <figure class="nimclip-shot">
   <img src="./images/nimclip-settings-appearance-history.png" alt="Nimclip appearance, shortcut, and history settings in light and dark themes" loading="lazy">

@@ -31,6 +31,7 @@ final class ClipletAppDelegate:
     private var statusItem: NSStatusItem?
     private let popover = NSPopover()
     private let previewPanelController = ClipletPreviewPanelController()
+    private var translationPanelController: TranslationPanelController?
     private let modifierKeyMonitor = ModifierKeyMonitor()
     private let settingsNavigation = NimclipSettingsNavigation()
     private let updateChecker = NimclipUpdateChecker()
@@ -49,6 +50,10 @@ final class ClipletAppDelegate:
             let store = try ClipboardStore()
             let viewModel = ClipletViewModel(store: store)
             self.viewModel = viewModel
+            let translationPanelController = TranslationPanelController(
+                state: viewModel.translationState
+            )
+            self.translationPanelController = translationPanelController
             configureMainMenu()
             applyAppearance(viewModel.appearanceMode, animated: false)
             configureStatusItem()
@@ -69,6 +74,18 @@ final class ClipletAppDelegate:
             }
             viewModel.onAutomaticUpdateChecksChanged = { [weak self] isEnabled in
                 self?.configureAutomaticUpdateChecks(isEnabled: isEnabled)
+            }
+            viewModel.onTranslationPanelPresentationRequested = { [weak self] anchor in
+                guard let self else { return }
+                self.closePopover()
+                self.translationPanelController?.show(
+                    anchor: anchor,
+                    appearance: viewModel.appearanceMode.appearance,
+                    activateApplication: true
+                )
+            }
+            viewModel.onTranslationScreenshotCaptureStateChanged = { [weak self] isCapturing in
+                self?.translationPanelController?.setCapturingScreenshot(isCapturing)
             }
 
             NotificationCenter.default.addObserver(
@@ -116,6 +133,7 @@ final class ClipletAppDelegate:
         NotificationCenter.default.removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         previewPanelController.hide()
+        translationPanelController?.hide()
         viewModel?.shutdown()
     }
 
@@ -219,6 +237,35 @@ final class ClipletAppDelegate:
         editMenu.addItem(withTitle: localized("复制"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         editMenu.addItem(withTitle: localized("粘贴"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         editMenu.addItem(withTitle: localized("全选"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+
+        let translationMenuItem = NSMenuItem()
+        mainMenu.addItem(translationMenuItem)
+        let translationMenu = NSMenu(title: localized("翻译"))
+        translationMenuItem.submenu = translationMenu
+
+        let selectionTranslateItem = NSMenuItem(
+            title: localized("划词翻译"),
+            action: #selector(triggerSelectionTranslateFromMenu),
+            keyEquivalent: ""
+        )
+        selectionTranslateItem.target = self
+        translationMenu.addItem(selectionTranslateItem)
+
+        let screenshotTranslateItem = NSMenuItem(
+            title: localized("截图翻译"),
+            action: #selector(triggerScreenshotTranslateFromMenu),
+            keyEquivalent: ""
+        )
+        screenshotTranslateItem.target = self
+        translationMenu.addItem(screenshotTranslateItem)
+
+        let inputTranslateItem = NSMenuItem(
+            title: localized("输入翻译"),
+            action: #selector(triggerInputTranslateFromMenu),
+            keyEquivalent: ""
+        )
+        inputTranslateItem.target = self
+        translationMenu.addItem(inputTranslateItem)
 
         let windowMenuItem = NSMenuItem()
         mainMenu.addItem(windowMenuItem)
@@ -387,7 +434,8 @@ final class ClipletAppDelegate:
         var views = [
             popover.contentViewController?.view,
             settingsWindow?.contentView,
-            previewPanelController.panel?.contentView
+            previewPanelController.panel?.contentView,
+            translationPanelController?.panel?.contentView
         ].compactMap { $0 }
         #if DEBUG
         if let debugView = debugPreviewWindow?.contentView {
@@ -412,6 +460,7 @@ final class ClipletAppDelegate:
         settingsWindow?.appearance = appearance
         settingsWindow?.contentViewController?.view.appearance = appearance
         previewPanelController.applyAppearance(appearance)
+        translationPanelController?.applyAppearance(appearance)
         #if DEBUG
         debugPreviewWindow?.appearance = appearance
         #endif
@@ -446,6 +495,21 @@ final class ClipletAppDelegate:
     }
 
     @objc
+    private func triggerSelectionTranslateFromMenu() {
+        viewModel?.requestSelectionTranslate()
+    }
+
+    @objc
+    private func triggerScreenshotTranslateFromMenu() {
+        viewModel?.requestScreenshotTranslate()
+    }
+
+    @objc
+    private func triggerInputTranslateFromMenu() {
+        viewModel?.requestInputTranslate()
+    }
+
+    @objc
     private func showAboutFromMenu() {
         showSettings(pane: .about)
     }
@@ -462,10 +526,14 @@ final class ClipletAppDelegate:
 
     @objc
     private func workspaceApplicationDidActivate(_ notification: Notification) {
+        let application = notification.userInfo?[
+            NSWorkspace.applicationUserInfoKey
+        ] as? NSRunningApplication
+
+        translationPanelController?.handleWorkspaceApplicationDidActivate(application)
+
         guard popover.isShown,
-              let application = notification.userInfo?[
-                  NSWorkspace.applicationUserInfoKey
-              ] as? NSRunningApplication,
+              let application,
               application.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
             return
         }
